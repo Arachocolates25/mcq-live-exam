@@ -78,75 +78,125 @@ div[role=dialog][aria-modal=true]{animation:.3s ease-out backwards ku-fade}
 <button type="submit">লগইন</button>
 </form></div>
 <button id="live-logout" type="button"></button>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
 <script id="live-gate">
 (function(){
-var CREDS={"u1": {"salt": "0b758156132a8733", "hash": "25fe3ae93ccfe59c5631569ca4bfcd5ce252d8aa7c744088ae1831a59479047c"}, "u2": {"salt": "5647ff0c2769baf8", "hash": "9d26afde2e7252ba589d43187ea5e162e882c8982e8987d291153facca3edc10"}, "u3": {"salt": "cec85cc6f5eedd6a", "hash": "4722fdad06295bc0f94743abee15980bf268d23910d1f70bc0321c927c53a779"}, "u4": {"salt": "fcf90a913da77a2c", "hash": "6c35e08f76f4074672b175ccebd2559e8ba422a211662df917ef2d964571ade7"}};
-var SKEY="admission-live-user";
+"use strict";
+var FIREBASE_CONFIG={
+  apiKey:"AIzaSyBm671NvWBE8pPhH1Vuu7H8obEgTPuWCzs",
+  authDomain:"admission-mcq-live.firebaseapp.com",
+  databaseURL:"https://admission-mcq-live-default-rtdb.asia-southeast1.firebasedatabase.app",
+  projectId:"admission-mcq-live",
+  storageBucket:"admission-mcq-live.firebasestorage.app",
+  messagingSenderId:"114975771320",
+  appId:"1:114975771320:web:351659c64d8f194c2f824d"
+};
+// ইউজার যা টাইপ করবে (ছোট হাতের) -> Firebase email ও দেখানোর নাম
+var USERS={
+  "047312":{email:"047312@admission.local",label:"047312"},
+  "mor121@gmail.com":{email:"mor121@gmail.com",label:"mor121@gmail.com"},
+  "anuray":{email:"anuray@admission.local",label:"Anuray"},
+  "aduri":{email:"aduri@admission.local",label:"Aduri"}
+};
 var DATA_KEYS={"admission-db-v1":1,"ku-progress":1};
-function sha256Fallback(ascii){
-  function rr(v,a){return (v>>>a)|(v<<(32-a));}
-  var maxWord=Math.pow(2,32),result="",words=[],asciiBitLength=ascii.length*8;
-  var hash=sha256Fallback.h=sha256Fallback.h||[],k=sha256Fallback.k=sha256Fallback.k||[];
-  var primeCounter=k.length,isComposite={};
-  for(var candidate=2;primeCounter<64;candidate++){
-    if(!isComposite[candidate]){
-      for(var i=0;i<313;i+=candidate){isComposite[i]=candidate;}
-      hash[primeCounter]=(Math.pow(candidate,.5)*maxWord)|0;
-      k[primeCounter++]=(Math.pow(candidate,1/3)*maxWord)|0;
-    }
-  }
-  ascii+="\x80";
-  while(ascii.length%64-56)ascii+="\x00";
-  for(var i=0;i<ascii.length;i++){
-    var j=ascii.charCodeAt(i); if(j>>8)return "";
-    words[i>>2]|=j<<((3-i)%4)*8;
-  }
-  words[words.length]=(asciiBitLength/maxWord)|0;
-  words[words.length]=asciiBitLength;
-  for(var j=0;j<words.length;){
-    var w=words.slice(j,j+=16),oldHash=hash;
-    hash=hash.slice(0,8);
-    for(var i=0;i<64;i++){
-      var w15=w[i-15],w2=w[i-2];
-      var a=hash[0],e=hash[4];
-      var temp1=hash[7]
-        +(rr(e,6)^rr(e,11)^rr(e,25))
-        +((e&hash[5])^((~e)&hash[6]))
-        +k[i]
-        +(w[i]=(i<16)?w[i]:(w[i-16]
-          +(rr(w15,7)^rr(w15,18)^(w15>>>3))
-          +w[i-7]
-          +(rr(w2,17)^rr(w2,19)^(w2>>>10)))|0);
-      var temp2=(rr(a,2)^rr(a,13)^rr(a,22))
-        +((a&hash[1])^(a&hash[2])^(hash[1]&hash[2]));
-      hash=[(temp1+temp2)|0].concat(hash);
-      hash[4]=(hash[4]+temp1)|0;
-    }
-    for(var i=0;i<8;i++){hash[i]=(hash[i]+oldHash[i])|0;}
-  }
-  for(var i=0;i<8;i++){
-    for(var j=3;j+1;j--){
-      var b=(hash[i]>>(j*8))&255;
-      result+=((b<16)?"0":"")+b.toString(16);
-    }
-  }
-  return result;
+var LAST_KEY="admission-live-last-user";
+var loginEl=document.getElementById("live-login");
+var errEl=document.getElementById("live-login-err");
+var formEl=document.getElementById("live-login-form");
+var btnEl=formEl.querySelector("button[type=submit]");
+function showErr(msg){errEl.textContent=msg;errEl.style.display="block";}
+function hideErr(){errEl.style.display="none";}
+function setBusy(busy,text){btnEl.disabled=busy;btnEl.textContent=text||"লগইন";}
+function labelForEmail(email){
+  email=String(email||"").toLowerCase();
+  for(var k in USERS){if(USERS[k].email===email)return USERS[k].label;}
+  return email;
 }
-async function sha256(text){
-  try{
-    if(window.crypto&&crypto.subtle&&window.TextEncoder){
-      var buf=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(text));
-      return Array.from(new Uint8Array(buf)).map(function(b){return b.toString(16).padStart(2,"0");}).join("");
-    }
-  }catch(e){}
-  return sha256Fallback(unescape(encodeURIComponent(text)));
+var auth=null,db=null,fbUser=null,currentLabel=null,started=false,syncTimer=null,syncing=false,syncQueued=false,offlineMode=false;
+
+function rawGet(key){try{return localStorage.getItem(key);}catch(e){return null;}}
+function rawSet(key,val){try{localStorage.setItem(key,val);}catch(e){}}
+function rawRemove(key){try{localStorage.removeItem(key);}catch(e){}}
+function parseJSON(t){try{return t?JSON.parse(t):null;}catch(e){return null;}}
+
+function extractUserData(dbObj){
+  if(!dbObj||typeof dbObj!=="object")return null;
+  return {
+    bookmarks:Array.isArray(dbObj.bookmarks)?dbObj.bookmarks:[],
+    personalNotes:Array.isArray(dbObj.personalNotes)?dbObj.personalNotes:[],
+    settings:dbObj.settings||null,
+    progress:dbObj.progress||null,
+    attempts:Array.isArray(dbObj.attempts)?dbObj.attempts:[],
+    nextAttemptId:dbObj.nextAttemptId||null
+  };
 }
-function currentUser(){
-  try{var u=sessionStorage.getItem(SKEY);return CREDS[u]?u:null;}catch(e){return null;}
+function attemptKey(a){return [a&&a.examId,a&&a.createdAt,a&&a.score,a&&a.correct,a&&a.wrong].join("|");}
+function mergeUserData(local,server,localNewer){
+  local=local||{};server=server||{};
+  var seen={},attempts=[];
+  (server.attempts||[]).concat(local.attempts||[]).forEach(function(a){
+    if(!a)return;var k=attemptKey(a);
+    if(seen[k])return;seen[k]=1;attempts.push(a);
+  });
+  attempts.sort(function(x,y){return String(x.createdAt||"").localeCompare(String(y.createdAt||""));});
+  attempts.forEach(function(a,i){a.id=i+1;});
+  var bm={},bookmarks=[];
+  (server.bookmarks||[]).concat(local.bookmarks||[]).forEach(function(b){
+    b=String(b);if(!bm[b]){bm[b]=1;bookmarks.push(b);}
+  });
+  var noteMap={},notes=[];
+  var first=localNewer?(server.personalNotes||[]):(local.personalNotes||[]);
+  var second=localNewer?(local.personalNotes||[]):(server.personalNotes||[]);
+  first.concat(second).forEach(function(n){
+    if(!n||!n.questionId)return;
+    if(noteMap[n.questionId]){noteMap[n.questionId].text=n.text;}
+    else{var c={questionId:String(n.questionId),text:String(n.text||"")};noteMap[n.questionId]=c;notes.push(c);}
+  });
+  return {
+    bookmarks:bookmarks,
+    personalNotes:notes.filter(function(n){return n.text.trim();}),
+    settings:(localNewer?(local.settings||server.settings):(server.settings||local.settings))||null,
+    progress:(localNewer?(local.progress||server.progress):(server.progress||local.progress))||null,
+    attempts:attempts,
+    nextAttemptId:attempts.length+1
+  };
 }
+
+function collectForUpload(){
+  var dbObj=parseJSON(rawGet(currentLabel+":admission-db-v1"));
+  var ku=rawGet(currentLabel+":ku-progress");
+  return {db:extractUserData(dbObj),kuProgress:ku||null,updatedAt:Date.now()};
+}
+function scheduleSync(){
+  if(offlineMode||!fbUser||!db)return;
+  clearTimeout(syncTimer);
+  syncTimer=setTimeout(doSync,900);
+}
+function doSync(){
+  if(offlineMode||!fbUser||!db)return Promise.resolve(false);
+  if(syncing){syncQueued=true;return Promise.resolve(false);}
+  syncing=true;
+  var payload=collectForUpload();
+  return db.ref("users/"+fbUser.uid+"/data").set(payload).then(function(){
+    rawSet(currentLabel+":admission-sync-meta",String(payload.updatedAt));
+    syncing=false;
+    if(syncQueued){syncQueued=false;scheduleSync();}
+    return true;
+  }).catch(function(){
+    syncing=false;
+    return false;
+  });
+}
+window.addEventListener("online",function(){if(offlineMode&&auth&&auth.currentUser){offlineMode=false;fbUser=auth.currentUser;}if(started&&fbUser)scheduleSync();});
+document.addEventListener("visibilitychange",function(){
+  if(document.visibilityState==="hidden"&&started&&fbUser){clearTimeout(syncTimer);doSync();}
+});
+
 var patched=false;
 function patchStorage(user){
-  if(patched)return; patched=true;
+  if(patched)return;patched=true;
   var proto=Storage.prototype;
   ["getItem","setItem","removeItem"].forEach(function(name){
     var orig=proto[name];
@@ -154,10 +204,11 @@ function patchStorage(user){
       var k=String(key);
       if(DATA_KEYS[k])k=user+":"+k;
       var args=[k].concat(Array.prototype.slice.call(arguments,1));
-      return orig.apply(this,args);
+      var result=orig.apply(this,args);
+      if(name!=="getItem"&&DATA_KEYS[String(key)]&&this===window.localStorage)scheduleSync();
+      return result;
     };
   });
-  // Backup export-এ মালিকের ইউজারনেম বসানো
   try{
     var OrigBlob=window.Blob;
     function PatchedBlob(parts,opts){
@@ -172,7 +223,6 @@ function patchStorage(user){
     PatchedBlob.prototype=OrigBlob.prototype;
     window.Blob=PatchedBlob;
   }catch(e){}
-  // অন্য ইউজারের backup import হলে সতর্ক করা
   try{
     var origText=Blob.prototype.text;
     if(origText){
@@ -190,42 +240,156 @@ function patchStorage(user){
     }
   }catch(e){}
 }
-var started=false;
-window.__liveStart=function(user){
-  if(started)return; started=true;
-  patchStorage(user);
-  document.getElementById("live-login").style.display="none";
+
+function startApp(label){
+  if(started)return;started=true;currentLabel=label;
+  patchStorage(label);
+  loginEl.style.display="none";
   var lo=document.getElementById("live-logout");
-  lo.textContent="লগআউট ("+user+")";
+  lo.textContent="লগআউট ("+label+")";
   lo.style.display="block";
   lo.onclick=function(){
-    try{sessionStorage.removeItem(SKEY);}catch(e){}
-    location.reload();
+    if(!confirm("লগআউট করবে? তোমার ডাটা সার্ভারে সেভ থাকবে।"))return;
+    lo.disabled=true;lo.textContent="সেভ হচ্ছে…";
+    clearTimeout(syncTimer);
+    doSync().then(function(ok){
+      if(!ok&&!offlineMode&&navigator.onLine){
+        if(!confirm("সার্ভারে সেভ করা যায়নি। তবুও লগআউট করবে? এই ফোনের ডাটা মুছে যাবে।")){
+          lo.disabled=false;lo.textContent="লগআউট ("+label+")";return;
+        }
+      }
+      rawRemove(label+":admission-db-v1");
+      rawRemove(label+":ku-progress");
+      rawRemove(label+":admission-sync-meta");
+      rawRemove(LAST_KEY);
+      var done=function(){location.reload();};
+      if(auth){auth.signOut().then(done).catch(done);}
+      else done();
+    });
   };
   var bundle=document.getElementById("admission-bundle");
   var sc=document.createElement("script");
   sc.textContent=bundle.textContent;
   document.body.appendChild(sc);
-};
-window.__liveUser=currentUser();
-if(!window.__liveUser){
-  document.getElementById("live-login").style.display="flex";
+  // মিলিয়ে নেওয়া ডাটা সার্ভারেও তুলে দেওয়া
+  scheduleSync();
 }
-document.getElementById("live-login-form").addEventListener("submit",async function(ev){
+
+function applyServerData(label,serverData){
+  var localDb=parseJSON(rawGet(label+":admission-db-v1"));
+  var localMeta=parseInt(rawGet(label+":admission-sync-meta")||"0",10)||0;
+  var serverUpdated=(serverData&&serverData.updatedAt)||0;
+  var localNewer=localMeta>serverUpdated;
+  var merged=mergeUserData(extractUserData(localDb),serverData?serverData.db:null,localNewer);
+  var base=localDb&&Array.isArray(localDb.exams)?localDb:window.__ADMISSION_DATA__;
+  var out={};
+  for(var k in base)out[k]=base[k];
+  out.bookmarks=merged.bookmarks;
+  out.personalNotes=merged.personalNotes;
+  if(merged.settings)out.settings=merged.settings;
+  out.progress=merged.progress;
+  out.attempts=merged.attempts;
+  out.nextAttemptId=merged.nextAttemptId;
+  try{rawSet(label+":admission-db-v1",JSON.stringify(out));}catch(e){}
+  var localKu=rawGet(label+":ku-progress");
+  var serverKu=serverData?serverData.kuProgress:null;
+  if(serverKu&&(!localKu||!localNewer))rawSet(label+":ku-progress",serverKu);
+}
+
+function withTimeout(promise,ms){
+  return Promise.race([promise,new Promise(function(_,rej){setTimeout(function(){rej(new Error("timeout"));},ms);})]);
+}
+var entering=false;
+function enterWithUser(user){
+  if(started||entering)return;entering=true;
+  fbUser=user;
+  var label=labelForEmail(user.email);
+  rawSet(LAST_KEY,label);
+  setBusy(true,"ডাটা আনা হচ্ছে…");
+  loginEl.style.display="flex";
+  var fetchData=db?withTimeout(db.ref("users/"+user.uid+"/data").once("value"),7000)
+    .then(function(snap){return snap.val();})
+    :Promise.reject(new Error("no-db"));
+  fetchData.then(function(serverData){
+    applyServerData(label,serverData);
+    startApp(label);
+  }).catch(function(){
+    // অফলাইন/সার্ভার না পেলে local ডাটা দিয়েই খুলবে, পরে sync হবে
+    startApp(label);
+  });
+}
+
+function initFirebase(){
+  if(!window.firebase||!firebase.initializeApp||!firebase.auth||!firebase.database)return false;
+  try{
+    if(!firebase.apps.length)firebase.initializeApp(FIREBASE_CONFIG);
+    auth=firebase.auth();
+    db=firebase.database();
+    auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL).catch(function(){});
+    return true;
+  }catch(e){return false;}
+}
+
+loginEl.style.display="flex";
+setBusy(true,"অপেক্ষা করো…");
+if(initFirebase()){
+  var firstAuth=true;
+  auth.onAuthStateChanged(function(user){
+    if(user){enterWithUser(user);}
+    else{
+      fbUser=null;
+      if(!started){loginEl.style.display="flex";setBusy(false);}
+    }
+    firstAuth=false;
+  },function(){
+    if(!started){setBusy(false);showErr("ইন্টারনেট সংযোগ পাওয়া যাচ্ছে না। ইন্টারনেট চালু করে আবার চেষ্টা করো।");}
+  });
+  // Auth উত্তর না দিলে (অফলাইন) আগের লগইন থাকলে local দিয়ে খোলা
+  setTimeout(function(){
+    if(firstAuth&&!started&&!fbUser){
+      var last=rawGet(LAST_KEY);
+      if(last&&USERS[last.toLowerCase()]){
+        offlineMode=true;
+        startApp(last);
+      }else{
+        setBusy(false);
+        showErr("ইন্টারনেট সংযোগ পাওয়া যাচ্ছে না। ইন্টারনেট চালু করে আবার চেষ্টা করো।");
+      }
+    }
+  },6000);
+}else{
+  var lastUser=rawGet(LAST_KEY);
+  if(lastUser&&USERS[lastUser.toLowerCase()]){
+    offlineMode=true;
+    startApp(lastUser);
+  }else{
+    setBusy(false);
+    showErr("ইন্টারনেট সংযোগ পাওয়া যাচ্ছে না। ইন্টারনেট চালু করে পেজটা আবার খোলো।");
+  }
+}
+
+formEl.addEventListener("submit",function(ev){
   ev.preventDefault();
+  hideErr();
+  if(!auth){showErr("ইন্টারনেট সংযোগ পাওয়া যাচ্ছে না। ইন্টারনেট চালু করে পেজটা আবার খোলো।");return;}
   var u=document.getElementById("live-user").value.trim().toLowerCase();
   var p=document.getElementById("live-pass").value;
-  var err=document.getElementById("live-login-err");
-  var cred=CREDS[u];
-  var ok=false;
-  if(cred){ok=(await sha256(cred.salt+p))===cred.hash;}
-  if(!ok){
-    err.textContent="ইউজারনেম বা পাসওয়ার্ড ভুল হয়েছে। আবার চেষ্টা করো।";
-    err.style.display="block";
-    return;
-  }
-  try{sessionStorage.setItem(SKEY,u);}catch(e){}
-  window.__liveStart(u);
+  var rec=USERS[u];
+  if(!rec){showErr("ইউজারনেম বা পাসওয়ার্ড ভুল হয়েছে। আবার চেষ্টা করো।");return;}
+  setBusy(true,"লগইন হচ্ছে…");
+  auth.setPersistence(firebase.auth.Auth.Persistence.LOCAL)
+    .then(function(){return auth.signInWithEmailAndPassword(rec.email,p);})
+    .then(function(cred){
+      document.getElementById("live-pass").value="";
+      enterWithUser(cred.user);
+    })
+    .catch(function(err){
+      setBusy(false);
+      var code=err&&err.code||"";
+      if(code.indexOf("network")>=0)showErr("ইন্টারনেট সংযোগ পাওয়া যাচ্ছে না। ইন্টারনেট চালু করে আবার চেষ্টা করো।");
+      else if(code.indexOf("too-many-requests")>=0)showErr("অনেকবার ভুল চেষ্টা হয়েছে। একটু পরে আবার চেষ্টা করো।");
+      else showErr("ইউজারনেম বা পাসওয়ার্ড ভুল হয়েছে। আবার চেষ্টা করো।");
+    });
 });
 })();
 </script>

@@ -180,6 +180,25 @@ html.ku-exam :is(#live-logout,#ku-top){display:none!important}
 body{background:#f4f4fa}
 @media (prefers-color-scheme:dark){body{background:#11121f}}
 </style>
+<style id="ku-fix">
+[data-theme] .ku-exam-footer{background:transparent;border:0;box-shadow:none}
+[data-theme] .ku-opt{border-width:1px}
+[data-theme^=mix-]{--r1:color-mix(in srgb,var(--m1) 55%,transparent);--r2:color-mix(in srgb,var(--m2) 60%,transparent)}
+[data-theme^=mix-] :is(.ku-card,.ku-btn2,.ku-chip,.ku-icon-btn,.ku-opt:not(.sel,.good,.bad)){box-shadow:inset 1.5px 1.5px 2px -1px var(--r1),inset -1.5px -1.5px 2px -1px var(--r2),0 6px 14px -13px var(--edge)}
+[data-theme^=mix-] .ku-btn{box-shadow:inset 1px 1px 1px -.5px #ffffffa6,inset -1px -1px 1px -.5px var(--m2),0 8px 16px -11px var(--edge)}
+[data-theme] .ku-opt.good{box-shadow:inset 0 0 0 1px var(--good)}
+[data-theme] .ku-opt.bad{box-shadow:inset 0 0 0 1px var(--bad)}
+[data-theme] .ku-opt.good svg{color:var(--good)}
+[data-theme] .ku-result.bg-\[var\(--accent-soft\)\]{background:var(--good-soft)}
+html:not(.ku-exam) main{padding-top:calc(env(safe-area-inset-top,0px) + 46px)}
+html body #live-logout{position:absolute}
+html.ku-exam .min-w-0>p.truncate.text-sm{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;line-height:1.3}
+.ku-brand .ku-word{background:none;color:#000;-webkit-text-fill-color:#000}
+[data-mode=dark] .ku-brand .ku-word,[data-theme=black] .ku-brand .ku-word{color:#fff;-webkit-text-fill-color:#fff}
+body #live-login .box{box-shadow:inset 2px 2px 3px -2px #473ac8,inset -2px -2px 3px -2px #ea1673,0 16px 40px -16px #473ac855}
+body #live-login button{box-shadow:inset 1px 1px 1px -.5px #ffffffa6,0 9px 18px -11px #ea1673}
+@media (prefers-color-scheme:dark){body #live-login .ku-word{color:#fff;-webkit-text-fill-color:#fff}}
+</style>
 </head>
 <body style="margin:0">
 <style id="live-gate-style">
